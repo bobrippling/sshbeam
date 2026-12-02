@@ -94,11 +94,6 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
                 .commit()
         }
 
-        // The Cancel/Send bar only makes sense when we're actually sharing
-        // something; when opened directly from the launcher, this is just
-        // the configuration screen.
-        binding.actions.visibility = if (isShareIntent) View.VISIBLE else View.GONE
-
         binding.cancel.setOnClickListener { finish() }
 
         binding.send.setOnClickListener {
@@ -114,11 +109,28 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+
+        // MainActivity is both the launcher activity and the share target:
+        // if the app is already resident, Android reuses this instance and
+        // delivers the new intent here instead of via onCreate(), so
+        // getIntent() must be updated or we'd keep acting on the stale one
+        // (e.g. still think we have nothing to share).
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
 
         beamParams().preferenceManager.sharedPreferences
             ?.registerOnSharedPreferenceChangeListener(this)
+
+        // The Cancel/Send bar only makes sense when we're actually sharing
+        // something; when opened directly from the launcher, this is just
+        // the configuration screen. Re-evaluated on every resume (not just
+        // onCreate) since onNewIntent can change which of those this is.
+        binding.actions.visibility = if (isShareIntent) View.VISIBLE else View.GONE
 
         // Opened directly from the launcher: just show the configuration,
         // there's nothing being shared to validate.
