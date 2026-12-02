@@ -1,0 +1,235 @@
+package io.github.bobrippling.sshbeam
+
+import android.app.IntentService
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import com.jcraft.jsch.JSchException
+import com.jcraft.jsch.SftpProgressMonitor
+import java.io.ByteArrayInputStream
+import java.net.ConnectException
+
+class BeamService : IntentService("SSH Beam") {
+
+    companion object {
+        const val EXTRA_NAME = "io.github.bobrippling.sshbeam.Beam.FILENAME"
+        const val EXTRA_DESTINATION = "io.github.bobrippling.sshbeam.Beam.DESTINATION"
+        const val EXTRA_SERVER = "io.github.bobrippling.sshbeam.Beam.SERVER"
+        const val EXTRA_AUTH = "io.github.bobrippling.sshbeam.Beam.AUTH"
+
+        private const val CANCEL_ACTION = "io.github.bobrippling.sshbeam.CancelBeam"
+        private const val CHANNEL_ID = "sshbeam_transfer"
+        private const val NOTIF_ID_ONGOING = 1
+        private const val NOTIF_ID_FINISHED = 0
+    }
+
+    @Volatile
+    private var isRunning = true
+
+    private val cancelIntent by lazy {
+        PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(CANCEL_ACTION),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private inner class CancelIntentReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == CANCEL_ACTION) {
+                isRunning = false
+                startForeground(
+                    NOTIF_ID_ONGOING,
+                    finishedBuilder().setContentText("Cancelling...").build()
+                )
+            }
+        }
+    }
+
+    private fun ongoingBuilder() = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setContentTitle("SSH Beam")
+        .setContentText("Preparing transfer")
+        .setSmallIcon(R.drawable.icon_ticker)
+        .setProgress(1, 0, false)
+        .setOngoing(true)
+        .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+
+    private fun finishedBuilder() = NotificationCompat.Builder(this, CHANNEL_ID)
+        .setContentTitle("SSH Beam")
+        .setContentText("Done")
+        .setSmallIcon(R.drawable.icon_ticker)
+        .setOngoing(false)
+
+    private fun notificationManager() =
+        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    override fun onCreate() {
+        super.onCreate()
+
+        notificationManager().createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Transfers", NotificationManager.IMPORTANCE_LOW)
+        )
+
+        // Start in the foreground immediately: Android requires this to
+        // happen within a few seconds of startForegroundService() being
+        // called.
+        startForeground(NOTIF_ID_ONGOING, ongoingBuilder().build())
+    }
+
+    override fun onHandleIntent(intent: Intent?) {
+        if (intent == null) return
+
+        val (inputStream, size) = intent.data?.let { uri ->
+            uri.openInputStream(this) to uri.dataSize(this)
+        } ?: run {
+            val data = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().toByteArray(Charsets.UTF_8)
+            ByteArrayInputStream(data) to data.size.toLong()
+        }
+
+        if (inputStream == null) return
+
+        val filename = intent.getStringExtra(EXTRA_NAME).orEmpty()
+        val destination = intent.getStringExtra(EXTRA_DESTINATION).orEmpty()
+        val server = IntentCompat.getParcelableExtra(intent, EXTRA_SERVER, SftpServer::class.java)!!
+        val auth = IntentCompat.getParcelableExtra(intent, EXTRA_AUTH, SftpAuth::class.java)!!
+
+        startForeground(
+            NOTIF_ID_ONGOING,
+            ongoingBuilder()
+                .setContentTitle(filename)
+                .setTicker("Starting transfer")
+                .setContentText("Starting transfer")
+                .build()
+        )
+
+        val cancelIntentReceiver = CancelIntentReceiver()
+        val filter = IntentFilter(CANCEL_ACTION)
+        ContextCompat.registerReceiver(
+            this,
+            cancelIntentReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        val session = server.createSession(auth)
+        val monitor = Monitor(filename, size)
+
+        try {
+            session.connect()
+            session.cd(destination)
+            session.put(filename, inputStream, monitor)
+        } catch (e: Throwable) {
+            failWith(filename, e)
+        } finally {
+            session.disconnect()
+            inputStream.close()
+        }
+
+        stopForeground(STOP_FOREGROUND_DETACH)
+        unregisterReceiver(cancelIntentReceiver)
+    }
+
+    private fun failWith(filename: String, e: Throwable) {
+        val message = when (e) {
+            is JSchException -> when (e.cause) {
+                is ConnectException -> "Connection failed"
+                else -> e.rootCause.message
+            }
+
+            else -> e.rootCause.message
+        }
+
+        notificationManager().notify(
+            NOTIF_ID_FINISHED,
+            finishedBuilder()
+                .setContentTitle(filename)
+                .setTicker("Transfer failed")
+                .setContentText(message)
+                .build()
+        )
+        e.printStackTrace()
+    }
+
+    private inner class Monitor(private val filename: String, private val size: Long) :
+        SftpProgressMonitor {
+
+        private var startTime = 0L
+        private var progress = 0L
+
+        private val isComplete get() = progress == size
+
+        override fun end() {
+            val message = when {
+                isComplete -> "Transfer complete!"
+                isRunning -> "Transfer failed"
+                else -> "Transfer cancelled"
+            }
+
+            notificationManager().notify(
+                NOTIF_ID_FINISHED,
+                finishedBuilder()
+                    .setContentTitle(filename)
+                    .setContentText(message)
+                    .setTicker(message)
+                    .build()
+            )
+        }
+
+        override fun count(cnt: Long): Boolean {
+            if (isRunning) {
+                progress += cnt
+
+                val elapsed = (System.currentTimeMillis() - startTime).toDouble() / 1000.0
+                val speed = progress.toDouble() / elapsed
+                val timeLeft = (size / speed - elapsed).toInt()
+
+                val speedLabel = when {
+                    speed < 1000.0 -> "${speed.toLong()} B/s"
+                    speed < 1_000_000.0 -> "${(speed / 1000.0).toInt()}kB/s"
+                    speed < 1_000_000_000.0 -> "${(speed / 1_000_000.0).toInt()}MB/s"
+                    else -> "${(speed / 1_000_000_000.0).toInt()}GB/s"
+                }
+
+                val leftLabel = when {
+                    timeLeft < 60 -> "$timeLeft seconds left ($speedLabel)"
+                    timeLeft < 60 * 60 -> "${timeLeft / 60} minutes left ($speedLabel)"
+                    timeLeft < 60 * 60 * 24 -> "${timeLeft / 60 / 60} hours left ($speedLabel)"
+                    else -> "${timeLeft / 60 / 60 / 24} days left ($speedLabel)"
+                }
+
+                startForeground(
+                    NOTIF_ID_ONGOING,
+                    ongoingBuilder()
+                        .setContentTitle(filename)
+                        .setProgress(size.toInt(), progress.toInt(), false)
+                        .setContentText(leftLabel)
+                        .build()
+                )
+            }
+
+            return isRunning
+        }
+
+        override fun init(op: Int, src: String?, dest: String?, max: Long) {
+            progress = 0L
+            startTime = System.currentTimeMillis()
+
+            startForeground(
+                NOTIF_ID_ONGOING,
+                ongoingBuilder()
+                    .setContentTitle(filename)
+                    .setProgress(size.toInt(), progress.toInt(), false)
+                    .setContentText("Connected")
+                    .build()
+            )
+        }
+    }
+}

@@ -31,9 +31,21 @@ the "Share public key" menu item to send them by any way you want.
 
 ## Building
 
-Use the latest SBT-Android snapshot (0.7-SNAPSHOT from [my
-branch](https://github.com/fxthomas/android-plugin/tree/rewrite-cleanup) at the
-moment), and run `apk` to package the app.
+This is a standard Gradle/Kotlin Android project. Build a debug APK with:
+
+```sh
+./gradlew assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. No global
+install is required beyond the Android SDK itself (`local.properties` points
+at it via `sdk.dir`) — the Gradle wrapper (`./gradlew`) takes care of
+fetching the pinned Gradle/AGP/Kotlin versions.
+
+(This app originally shipped in 2014, written in Scala and built with a
+since-defunct custom SBT-Android plugin snapshot. It was ported to Kotlin and
+migrated to Gradle, since none of the original build tooling is obtainable
+anymore.)
 
 ## Copyright
 

@@ -1,0 +1,96 @@
+package io.github.bobrippling.sshbeam
+
+import android.content.Context
+import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.KeyPair
+import com.jcraft.jsch.Session
+import com.jcraft.jsch.SftpException
+import com.jcraft.jsch.SftpProgressMonitor
+import java.io.File
+import java.io.InputStream
+import java.util.Properties
+
+class FileExistsException(filename: String) : Exception("File already exists on the remote server")
+class MissingParameterException(message: String) : Exception(message)
+
+class SftpSession(private val session: Session) {
+    private var channel: ChannelSftp? = null
+
+    init {
+        val config = Properties()
+        config.setProperty("StrictHostKeyChecking", "no")
+        session.setConfig(config)
+    }
+
+    fun connect() {
+        session.connect()
+        val chan = session.openChannel("sftp") as ChannelSftp
+        chan.connect()
+        channel = chan
+    }
+
+    fun disconnect() {
+        session.disconnect()
+        channel?.disconnect()
+        channel = null
+    }
+
+    fun cd(dir: String) {
+        channel?.cd(dir)
+    }
+
+    fun put(name: String, inputStream: InputStream, monitor: SftpProgressMonitor) {
+        val chan = channel ?: throw IllegalStateException("Not connected")
+
+        val exists = try {
+            chan.lstat(name)
+            true
+        } catch (e: SftpException) {
+            if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) false else throw e
+        }
+
+        if (exists) throw FileExistsException(name)
+
+        chan.put(inputStream, name, monitor)
+    }
+}
+
+val SftpKey.privateKey: String get() = privateKeyFile.readText()
+val SftpKey.publicKey: String get() = publicKeyFile.readText()
+
+fun SftpServer.canonicalName(): String {
+    if (server.isEmpty() || username.isEmpty()) {
+        throw MissingParameterException("Please configure your server address and username!")
+    }
+    return "$username@$server:$port"
+}
+
+fun SftpServer.createSession(auth: SftpAuth) = SftpSession(auth.createSession(this))
+
+fun SftpServer.generatedKey(context: Context): SftpKey? {
+    val filename = canonicalName()
+    val privateKeyFile = File(context.filesDir, filename)
+    val publicKeyFile = File(context.filesDir, "$filename.pub")
+    return if (privateKeyFile.exists() && publicKeyFile.exists()) {
+        SftpKey(privateKeyFile, publicKeyFile)
+    } else {
+        null
+    }
+}
+
+fun SftpServer.createKey(context: Context): SftpKey {
+    val filename = canonicalName()
+
+    // Generate an RSA key pair (not DSA: ssh-dss has been rejected by
+    // OpenSSH by default since ~2015, so a DSA key would be useless against
+    // any modern server).
+    val key = KeyPair.genKeyPair(JSch(), KeyPair.RSA, 2048)
+
+    context.openFileOutput(filename, Context.MODE_PRIVATE).use { key.writePrivateKey(it) }
+    context.openFileOutput("$filename.pub", Context.MODE_PRIVATE).use {
+        key.writePublicKey(it, "sshbeam@android")
+    }
+
+    return generatedKey(context)!!
+}

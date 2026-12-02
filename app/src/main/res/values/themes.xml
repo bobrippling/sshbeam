@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.SshBeam" parent="Theme.MaterialComponents.DayNight.DarkActionBar" />
+
+    <style name="Theme.SshBeam.NoTitle" parent="Theme.MaterialComponents.DayNight.NoActionBar" />
+</resources>

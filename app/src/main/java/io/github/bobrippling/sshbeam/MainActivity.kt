@@ -1,0 +1,185 @@
+package io.github.bobrippling.sshbeam
+
+import android.Manifest
+import android.app.ProgressDialog
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import io.github.bobrippling.sshbeam.databinding.MainBinding
+
+class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceChangeListener {
+
+    private lateinit var binding: MainBinding
+
+    private val requestNotificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* no-op: transfer works either way, it just won't show a notification */ }
+
+    private fun beamParams() =
+        supportFragmentManager.findFragmentById(R.id.params) as BeamParamsFragment
+
+    private val uri: Uri?
+        get() = intent.data
+            ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+
+    private val text: String? get() = intent.getStringExtra(Intent.EXTRA_TEXT)
+    private val subject: String? get() = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+    private val mimeType: String? get() = intent.type
+
+    private fun generateKey(onSuccess: (SftpKey) -> Unit) {
+        val params = beamParams()
+        val existing = params.server.generatedKey(this)
+        if (existing != null) {
+            onSuccess(existing)
+            return
+        }
+
+        @Suppress("DEPRECATION")
+        val dialog = ProgressDialog.show(this, "SSH Beam", "Generating key...", true)
+        val mainHandler = Handler(Looper.getMainLooper())
+
+        Thread {
+            try {
+                val key = params.server.createKey(this)
+                mainHandler.post {
+                    dialog.dismiss()
+                    onSuccess(key)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                mainHandler.post {
+                    dialog.dismiss()
+                    Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = MainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        if (savedInstanceState == null) {
+            supportFragmentManager
+                .beginTransaction()
+                .add(R.id.params, BeamParamsFragment(), "beam_params")
+                .commit()
+        }
+
+        binding.cancel.setOnClickListener { finish() }
+
+        binding.send.setOnClickListener {
+            val params = beamParams()
+            when {
+                params.server.server.isEmpty() -> toast("Server address is required")
+                params.server.username.isEmpty() -> toast("User name is required")
+                params.server.port == 0 -> toast("Invalid port")
+                params.filename.isEmpty() -> toast("Filename is required")
+                params.authMethod == "public_key" -> generateKey { createTransferIntent() }
+                else -> createTransferIntent()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        beamParams().preferenceManager.sharedPreferences
+            ?.registerOnSharedPreferenceChangeListener(this)
+
+        if (uri == null && text == null) {
+            toast("Nothing to share")
+            finish()
+            return
+        }
+
+        if (uri?.isAvailable(this) == false) {
+            toast("Unable to share")
+            finish()
+            return
+        }
+
+        beamParams().filename =
+            uri?.dataName(this) ?: createFilename(mimeType, text, subject)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        beamParams().preferenceManager.sharedPreferences
+            ?.unregisterOnSharedPreferenceChangeListener(this)
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.beam_menu, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.ui_sharekey -> {
+                val params = beamParams()
+                when {
+                    params.server.server.isEmpty() -> toast("Server address is required")
+                    params.server.username.isEmpty() -> toast("User name is required")
+                    params.server.port == 0 -> toast("Invalid port")
+                    else -> generateKey { key ->
+                        val intent = Intent(Intent.ACTION_SEND)
+                        intent.putExtra(Intent.EXTRA_TEXT, key.publicKey)
+                        intent.type = "text/plain"
+                        startActivity(intent)
+                    }
+                }
+            }
+
+            R.id.ui_help -> startActivity(Intent(this, HelpActivity::class.java))
+        }
+
+        return true
+    }
+
+    override fun onSharedPreferenceChanged(prefs: SharedPreferences, key: String?) {
+        if (key == "ssh_auth_method") beamParams().setupPreferences()
+    }
+
+    private fun createTransferIntent() {
+        val params = beamParams()
+
+        val intent = Intent(this, BeamService::class.java)
+        intent.putExtra(BeamService.EXTRA_NAME, params.filename)
+        intent.putExtra(BeamService.EXTRA_DESTINATION, params.destination)
+        intent.putExtra(BeamService.EXTRA_SERVER, params.server)
+        intent.putExtra(BeamService.EXTRA_AUTH, params.auth(this))
+
+        val currentUri = uri
+        if (currentUri != null) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            intent.setDataAndType(currentUri, mimeType)
+        } else {
+            intent.putExtra(Intent.EXTRA_TEXT, text)
+        }
+
+        ContextCompat.startForegroundService(this, intent)
+        finish()
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}
