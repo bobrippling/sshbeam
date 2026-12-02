@@ -2,25 +2,35 @@ package io.github.bobrippling.sshbeam
 
 import android.content.Context
 import android.net.Uri
-import android.provider.MediaStore
-import java.io.File
+import android.provider.OpenableColumns
 
 val Throwable.rootCause: Throwable
     get() = cause?.rootCause ?: this
 
 /**
  * Returns the name of the content pointed to by the Uri.
+ *
+ * Deliberately queries with a `null` projection and looks for the standard
+ * [OpenableColumns.DISPLAY_NAME] column, rather than the MediaStore-specific
+ * (and long deprecated) `_data` column: arbitrary content providers from
+ * other apps aren't guaranteed to support `_data` at all, and some crash
+ * (rather than just return null) when asked for a column they don't have,
+ * so this also tolerates that defensively instead of letting it take down
+ * the whole activity.
  */
 fun Uri.dataName(context: Context): String? = when (scheme) {
-    "content" -> {
-        context.contentResolver.query(this, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    cursor.getString(0)?.let { File(it).name }
-                } else {
-                    null
-                }
+    "content" -> try {
+        context.contentResolver.query(this, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameIndex >= 0 && cursor.moveToFirst()) {
+                cursor.getString(nameIndex)
+            } else {
+                null
             }
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
     }
 
     "file" -> lastPathSegment
