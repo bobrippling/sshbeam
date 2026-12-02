@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -28,6 +29,13 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
 
     private fun beamParams() =
         supportFragmentManager.findFragmentById(R.id.params) as BeamParamsFragment
+
+    /**
+     * Whether we were launched to share something (`ACTION_SEND`), as
+     * opposed to being opened directly from the launcher just to view/edit
+     * the configuration.
+     */
+    private val isShareIntent: Boolean get() = intent.action == Intent.ACTION_SEND
 
     private val uri: Uri?
         get() = intent.data
@@ -85,6 +93,11 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
                 .commit()
         }
 
+        // The Cancel/Send bar only makes sense when we're actually sharing
+        // something; when opened directly from the launcher, this is just
+        // the configuration screen.
+        binding.actions.visibility = if (isShareIntent) View.VISIBLE else View.GONE
+
         binding.cancel.setOnClickListener { finish() }
 
         binding.send.setOnClickListener {
@@ -105,6 +118,10 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
 
         beamParams().preferenceManager.sharedPreferences
             ?.registerOnSharedPreferenceChangeListener(this)
+
+        // Opened directly from the launcher: just show the configuration,
+        // there's nothing being shared to validate.
+        if (!isShareIntent) return
 
         if (uri == null && text == null) {
             toast("Nothing to share")

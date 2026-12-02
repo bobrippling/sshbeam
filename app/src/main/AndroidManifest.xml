@@ -12,19 +12,16 @@
 
         <activity
             android:theme="@style/Theme.SshBeam.NoTitle"
-            android:name=".HelpActivity"
+            android:name=".HelpActivity" />
+
+        <activity
+            android:name=".MainActivity"
             android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
-        </activity>
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

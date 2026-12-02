@@ -15,6 +15,7 @@
     android:id="@+id/params" />
 
   <LinearLayout
+    android:id="@+id/actions"
     android:orientation="horizontal"
     android:layout_alignParentBottom="true"
     android:layout_width="match_parent"
