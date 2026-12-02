@@ -18,6 +18,9 @@ android {
 
     buildTypes {
         release {
+            // hack for release signing
+            signingConfig = signingConfigs.getByName("debug")
+
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
