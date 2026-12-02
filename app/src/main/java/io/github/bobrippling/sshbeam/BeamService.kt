@@ -15,6 +15,7 @@ import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.SftpProgressMonitor
 import java.io.ByteArrayInputStream
 import java.net.ConnectException
+import java.net.UnknownHostException
 
 class BeamService : IntentService("SSH Beam") {
 
@@ -139,11 +140,13 @@ class BeamService : IntentService("SSH Beam") {
 
     private fun failWith(filename: String, e: Throwable) {
         val message = when (e) {
-            is JSchException -> when (e.cause) {
+            is JSchException -> when (val cause = e.cause) {
                 is ConnectException -> "Connection failed"
+                is UnknownHostException -> "Unknown host: ${cause.message}"
                 else -> e.rootCause.message
             }
 
+            is UnknownHostException -> "Unknown host: ${e.message}"
             else -> e.rootCause.message
         }
 
