@@ -22,9 +22,16 @@ class MissingParameterException(message: String) : Exception(message)
  * apart from "the key is authorized but something about the
  * signature/negotiation is wrong" — both surface identically as a generic
  * "Auth fail for methods '...'" to callers otherwise.
+ *
+ * Only WARN/ERROR go to logcat in release builds: JSch's DEBUG/INFO levels
+ * log every single step of algorithm negotiation (cipher/kex/mac/signature
+ * proposals, each preauth query, ...) on *every* connection, which is far
+ * too noisy for normal use. Debug builds keep the full trace, since it's
+ * what actually diagnosed the last two bugs here.
  */
 private object AndroidJSchLogger : com.jcraft.jsch.Logger {
-    override fun isEnabled(level: Int) = true
+    override fun isEnabled(level: Int) =
+        BuildConfig.DEBUG || level >= com.jcraft.jsch.Logger.WARN
 
     override fun log(level: Int, message: String?) {
         when (level) {
