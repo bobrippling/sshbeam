@@ -38,6 +38,16 @@ android {
     buildFeatures {
         viewBinding = true
     }
+
+    packaging {
+        resources {
+            // jsch and bcprov-jdk18on are both multi-release jars that each
+            // ship an OSGi bundle manifest under every META-INF/versions/N/
+            // directory; none of that OSGi metadata is needed at runtime on
+            // Android.
+            excludes += "META-INF/versions/*/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 dependencies {
@@ -51,6 +61,15 @@ dependencies {
     // that supports the key exchange/cipher/host-key algorithms modern
     // OpenSSH servers actually offer.
     implementation("com.github.mwiede:jsch:2.28.9")
+
+    // jsch ships ed25519/ed448 support (com.jcraft.jsch.bc.*) against this
+    // exact BouncyCastle version as an *optional* dependency (its own pom
+    // marks it <optional>true</optional>), since Android/ART doesn't expose
+    // those as java.security.Signature algorithms itself. Without this,
+    // ssh-ed25519 silently gets excluded from every auth attempt (not
+    // rejected by the server - never even offered), regardless of which
+    // SftpAuth is used.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // OpenKeychain's SSH Authentication API: lets a key held in OpenKeychain
     // be used for SSH public-key auth, without SSH Beam ever touching the
