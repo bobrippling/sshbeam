@@ -141,7 +141,33 @@ class BeamParamsFragment : PreferenceFragmentCompat() {
                             ?.putString(OPENKEYCHAIN_KEY_DESCRIPTION, description)
                             ?.apply()
 
-                        mainHandler.post { updateOpenKeychainSummary() }
+                        // OpenKeychain has a long-standing, still-open bug where it
+                        // signs incorrectly for ed25519 keys specifically (the key is
+                        // recognized fine, but every signature is then rejected by the
+                        // server): https://github.com/open-keychain/open-keychain/issues/2686
+                        // RSA keys are unaffected. Warn up front rather than let
+                        // someone rediscover this via a failed transfer.
+                        val publicKeyLine = client.execute(
+                            Intent(SshAuthenticationApi.ACTION_GET_SSH_PUBLIC_KEY)
+                                .putExtra(SshAuthenticationApi.EXTRA_KEY_ID, keyId)
+                        ) { pendingIntent -> OpenKeychainPromptActivity.resolve(context, pendingIntent) }
+                            .getStringExtra(SshAuthenticationApi.EXTRA_SSH_PUBLIC_KEY)
+
+                        val isEd25519 = publicKeyLine?.trim()?.startsWith("ssh-ed25519") == true
+
+                        mainHandler.post {
+                            updateOpenKeychainSummary()
+                            if (isEd25519) {
+                                Toast.makeText(
+                                    context,
+                                    "Warning: OpenKeychain has a known bug signing with " +
+                                        "Ed25519 keys (transfers will fail with " +
+                                        "\"Authentication rejected\" - see open-keychain/" +
+                                        "open-keychain#2686). Use an RSA key instead for now.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
                     } else {
                         mainHandler.post {
                             Toast.makeText(context, "No key was selected", Toast.LENGTH_SHORT).show()
