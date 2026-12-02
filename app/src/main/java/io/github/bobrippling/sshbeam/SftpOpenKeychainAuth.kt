@@ -44,6 +44,18 @@ class SftpOpenKeychainAuth(
         val identity = OpenKeychainIdentity(context.applicationContext, keyId)
         jsch.addIdentity(identity, null)
 
+        // Force any interactive OpenKeychain prompt (e.g. "enter your
+        // passphrase to unlock") to happen *before* the caller opens the
+        // actual TCP connection and starts the handshake, not during it.
+        // sshd starts counting its LoginGraceTime as soon as the TCP
+        // connection is accepted, well before any auth attempt even
+        // begins - if the whole publickey exchange (including however long
+        // the user takes to approve/unlock in OpenKeychain) doesn't finish
+        // within that window, the server just closes the connection out
+        // from under us, surfacing as a confusing mid-handshake
+        // "java.io.IOException: End of IO Stream Read".
+        identity.getPublicKeyBlob()
+
         return jsch.getSession(server.username, server.server, server.port)
     }
 
