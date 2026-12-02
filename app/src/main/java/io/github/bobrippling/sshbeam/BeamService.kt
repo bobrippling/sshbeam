@@ -180,15 +180,34 @@ class BeamService : Service() {
     }
 
     private fun failWith(filename: String, e: Throwable) {
-        val message = when (e) {
-            is JSchException -> when (val cause = e.cause) {
-                is ConnectException -> "Connection failed"
-                is UnknownHostException -> "Unknown host: ${cause.message}"
-                else -> e.rootCause.message
-            }
+        val root = e.rootCause
 
-            is UnknownHostException -> "Unknown host: ${e.message}"
-            else -> e.rootCause.message
+        // Friendlier text for the failures users are actually likely to
+        // hit; anything else falls back to JSch/the JDK's own (terser, but
+        // still meaningful) message rather than a generic "it broke". The
+        // full exception is always in logcat too (e.printStackTrace()
+        // below), so nothing is lost by not showing the raw message here.
+        val message = when {
+            e is JSchException && e.cause is ConnectException ->
+                "Connection failed"
+
+            e is JSchException && e.cause is UnknownHostException ->
+                "Unknown host: ${e.cause?.message}"
+
+            // Thrown by JSch's own IO.getByte() when the socket is closed
+            // mid-protocol - typically the server hanging up because
+            // authentication (e.g. an interactive OpenKeychain prompt)
+            // took longer than its LoginGraceTime allows.
+            root.message == "End of IO Stream Read" ->
+                "Connection closed unexpectedly (the server may have timed out)"
+
+            root.message?.startsWith("Auth fail") == true ->
+                "Authentication rejected by the server"
+
+            root.message?.startsWith("Auth cancel") == true ->
+                "Authentication cancelled"
+
+            else -> root.message ?: root.javaClass.simpleName
         }
 
         notificationManager().notify(
@@ -197,6 +216,7 @@ class BeamService : Service() {
                 .setContentTitle(filename)
                 .setTicker("Transfer failed")
                 .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .build()
         )
         e.printStackTrace()
