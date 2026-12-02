@@ -61,10 +61,10 @@
           android:title="Password"
           android:defaultValue="" />
 
-        <!--<Preference-->
-          <!--android:key="ssh_auth_sharekey"-->
-          <!--android:title="Share SSH key"-->
-          <!--android:summary="Shares the SSH key generated for the current username and server." />-->
+        <Preference
+          android:key="ssh_auth_openkeychain_select"
+          android:title="OpenKeychain key"
+          android:summary="No key selected" />
 
     </PreferenceCategory>
 </PreferenceScreen>

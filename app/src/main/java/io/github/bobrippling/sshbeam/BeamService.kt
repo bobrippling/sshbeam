@@ -119,7 +119,7 @@ class BeamService : IntentService("SSH Beam") {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        val session = server.createSession(auth)
+        val session = server.createSession(auth, this)
         val monitor = Monitor(filename, size)
 
         try {

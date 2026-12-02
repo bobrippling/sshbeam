@@ -1,5 +1,6 @@
 package io.github.bobrippling.sshbeam
 
+import android.content.Context
 import android.os.Parcel
 import android.os.Parcelable
 import com.jcraft.jsch.JSch
@@ -31,7 +32,7 @@ class SftpPassword(private var password: String?) : SftpAuth() {
 
     override fun showMessage(message: String?) {}
 
-    override fun createSession(server: SftpServer): Session {
+    override fun createSession(server: SftpServer, context: Context): Session {
         android.util.Log.i("SSH Beam", "Creating SFTP session (password)")
 
         val jsch = JSch()

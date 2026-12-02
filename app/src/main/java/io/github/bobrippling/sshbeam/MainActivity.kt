@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import io.github.bobrippling.sshbeam.databinding.MainBinding
+import org.openintents.ssh.authentication.SshAuthenticationApi
 
 class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceChangeListener {
 
@@ -155,6 +156,7 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
             R.id.ui_sharekey -> {
                 val params = beamParams()
                 when {
+                    params.authMethod == "openkeychain" -> shareOpenKeychainPublicKey()
                     params.server.server.isEmpty() -> toast("Server address is required")
                     params.server.username.isEmpty() -> toast("User name is required")
                     params.server.port == 0 -> toast("Invalid port")
@@ -196,6 +198,51 @@ class MainActivity : AppCompatActivity(), SharedPreferences.OnSharedPreferenceCh
 
         ContextCompat.startForegroundService(this, intent)
         finish()
+    }
+
+    /**
+     * Shares the SSH public key of whichever key is currently selected in
+     * OpenKeychain, fetched via its SSH Authentication API rather than one
+     * generated locally (there is none, in this auth mode).
+     */
+    private fun shareOpenKeychainPublicKey() {
+        val keyId = beamParams().openKeychainKeyId
+        if (keyId == null) {
+            toast("No OpenKeychain key selected")
+            return
+        }
+
+        val context = applicationContext
+        val mainHandler = Handler(Looper.getMainLooper())
+
+        Thread {
+            try {
+                OpenKeychainClient(context).use { client ->
+                    val intent = Intent(SshAuthenticationApi.ACTION_GET_SSH_PUBLIC_KEY)
+                        .putExtra(SshAuthenticationApi.EXTRA_KEY_ID, keyId)
+
+                    val result = client.execute(intent) { pendingIntent ->
+                        OpenKeychainPromptActivity.resolve(context, pendingIntent)
+                    }
+
+                    val publicKey = result.getStringExtra(SshAuthenticationApi.EXTRA_SSH_PUBLIC_KEY)
+
+                    mainHandler.post {
+                        if (publicKey != null) {
+                            val shareIntent = Intent(Intent.ACTION_SEND)
+                            shareIntent.putExtra(Intent.EXTRA_TEXT, publicKey)
+                            shareIntent.type = "text/plain"
+                            startActivity(shareIntent)
+                        } else {
+                            toast("Couldn't retrieve the public key from OpenKeychain")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                mainHandler.post { toast(e.message ?: "OpenKeychain error") }
+            }
+        }.start()
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

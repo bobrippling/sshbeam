@@ -66,7 +66,8 @@ fun SftpServer.canonicalName(): String {
     return "$username@$server:$port"
 }
 
-fun SftpServer.createSession(auth: SftpAuth) = SftpSession(auth.createSession(this))
+fun SftpServer.createSession(auth: SftpAuth, context: Context) =
+    SftpSession(auth.createSession(this, context))
 
 fun SftpServer.generatedKey(context: Context): SftpKey? {
     val filename = canonicalName()

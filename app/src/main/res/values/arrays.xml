@@ -3,9 +3,11 @@
     <string-array name="ssh_auth_methods">
         <item>Password</item>
         <item>Public key</item>
+        <item>OpenKeychain</item>
     </string-array>
     <string-array name="ssh_auth_methods_values">
         <item>password</item>
         <item>public_key</item>
+        <item>openkeychain</item>
     </string-array>
 </resources>

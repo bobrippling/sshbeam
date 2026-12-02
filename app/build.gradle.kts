@@ -51,4 +51,10 @@ dependencies {
     // that supports the key exchange/cipher/host-key algorithms modern
     // OpenSSH servers actually offer.
     implementation("com.github.mwiede:jsch:2.28.9")
+
+    // OpenKeychain's SSH Authentication API: lets a key held in OpenKeychain
+    // be used for SSH public-key auth, without SSH Beam ever touching the
+    // private key itself. Built by JitPack from open-keychain/open-keychain's
+    // sshauthentication-api module (not on Maven Central).
+    implementation("com.github.open-keychain.open-keychain:sshauthentication-api:v5.7.1")
 }
