@@ -26,8 +26,8 @@ class BeamService : IntentService("SSH Beam") {
 
         private const val CANCEL_ACTION = "io.github.bobrippling.sshbeam.CancelBeam"
         private const val CHANNEL_ID = "sshbeam_transfer"
-        private const val NOTIF_ID_ONGOING = 1
-        private const val NOTIF_ID_FINISHED = 0
+
+        private const val NOTIF_ID = 1
     }
 
     @Volatile
@@ -47,7 +47,7 @@ class BeamService : IntentService("SSH Beam") {
             if (intent.action == CANCEL_ACTION) {
                 isRunning = false
                 startForeground(
-                    NOTIF_ID_ONGOING,
+                    NOTIF_ID,
                     finishedBuilder().setContentText("Cancelling...").build()
                 )
             }
@@ -81,7 +81,7 @@ class BeamService : IntentService("SSH Beam") {
         // Start in the foreground immediately: Android requires this to
         // happen within a few seconds of startForegroundService() being
         // called.
-        startForeground(NOTIF_ID_ONGOING, ongoingBuilder().build())
+        startForeground(NOTIF_ID, ongoingBuilder().build())
     }
 
     override fun onHandleIntent(intent: Intent?) {
@@ -102,7 +102,7 @@ class BeamService : IntentService("SSH Beam") {
         val auth = IntentCompat.getParcelableExtra(intent, EXTRA_AUTH, SftpAuth::class.java)!!
 
         startForeground(
-            NOTIF_ID_ONGOING,
+            NOTIF_ID,
             ongoingBuilder()
                 .setContentTitle(filename)
                 .setTicker("Starting transfer")
@@ -148,7 +148,7 @@ class BeamService : IntentService("SSH Beam") {
         }
 
         notificationManager().notify(
-            NOTIF_ID_FINISHED,
+            NOTIF_ID,
             finishedBuilder()
                 .setContentTitle(filename)
                 .setTicker("Transfer failed")
@@ -174,7 +174,7 @@ class BeamService : IntentService("SSH Beam") {
             }
 
             notificationManager().notify(
-                NOTIF_ID_FINISHED,
+                NOTIF_ID,
                 finishedBuilder()
                     .setContentTitle(filename)
                     .setContentText(message)
@@ -206,7 +206,7 @@ class BeamService : IntentService("SSH Beam") {
                 }
 
                 startForeground(
-                    NOTIF_ID_ONGOING,
+                    NOTIF_ID,
                     ongoingBuilder()
                         .setContentTitle(filename)
                         .setProgress(size.toInt(), progress.toInt(), false)
@@ -223,7 +223,7 @@ class BeamService : IntentService("SSH Beam") {
             startTime = System.currentTimeMillis()
 
             startForeground(
-                NOTIF_ID_ONGOING,
+                NOTIF_ID,
                 ongoingBuilder()
                     .setContentTitle(filename)
                     .setProgress(size.toInt(), progress.toInt(), false)
