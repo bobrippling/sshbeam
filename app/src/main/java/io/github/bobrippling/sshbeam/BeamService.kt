@@ -1,13 +1,18 @@
 package io.github.bobrippling.sshbeam
 
-import android.app.IntentService
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -17,7 +22,23 @@ import java.io.ByteArrayInputStream
 import java.net.ConnectException
 import java.net.UnknownHostException
 
-class BeamService : IntentService("SSH Beam") {
+/**
+ * A manual, equivalent replacement for `android.app.IntentService`, which is
+ * deprecated. This mirrors IntentService's own implementation: a single
+ * dedicated background thread processes queued intents one at a time, and
+ * the service stops itself once the queue drains.
+ */
+class BeamService : Service() {
+
+    private lateinit var serviceLooper: Looper
+    private lateinit var serviceHandler: ServiceHandler
+
+    private inner class ServiceHandler(looper: Looper) : Handler(looper) {
+        override fun handleMessage(msg: Message) {
+            handleIntent(msg.obj as? Intent)
+            stopSelf(msg.arg1)
+        }
+    }
 
     companion object {
         const val EXTRA_NAME = "io.github.bobrippling.sshbeam.Beam.FILENAME"
@@ -83,9 +104,29 @@ class BeamService : IntentService("SSH Beam") {
         // happen within a few seconds of startForegroundService() being
         // called.
         startForeground(NOTIF_ID, ongoingBuilder().build())
+
+        val thread = HandlerThread("IntentService[SSH Beam]")
+        thread.start()
+
+        serviceLooper = thread.looper
+        serviceHandler = ServiceHandler(serviceLooper)
     }
 
-    override fun onHandleIntent(intent: Intent?) {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val msg = serviceHandler.obtainMessage()
+        msg.arg1 = startId
+        msg.obj = intent
+        serviceHandler.sendMessage(msg)
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        serviceLooper.quit()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun handleIntent(intent: Intent?) {
         if (intent == null) return
 
         val (inputStream, size) = intent.data?.let { uri ->
