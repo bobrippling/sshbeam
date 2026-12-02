@@ -1,6 +1,7 @@
 package io.github.bobrippling.sshbeam
 
 import android.content.Context
+import android.util.Log
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.KeyPair
@@ -14,10 +15,33 @@ import java.util.Properties
 class FileExistsException(filename: String) : Exception("File already exists on the remote server")
 class MissingParameterException(message: String) : Exception(message)
 
+/**
+ * Forwards JSch's own protocol-level logging (auth method negotiation,
+ * preauth pubkey query results, etc.) to logcat under the "JSch" tag. This
+ * is the only way to tell "the key isn't authorized on the server at all"
+ * apart from "the key is authorized but something about the
+ * signature/negotiation is wrong" — both surface identically as a generic
+ * "Auth fail for methods '...'" to callers otherwise.
+ */
+private object AndroidJSchLogger : com.jcraft.jsch.Logger {
+    override fun isEnabled(level: Int) = true
+
+    override fun log(level: Int, message: String?) {
+        when (level) {
+            com.jcraft.jsch.Logger.DEBUG -> Log.d("JSch", message.orEmpty())
+            com.jcraft.jsch.Logger.INFO -> Log.i("JSch", message.orEmpty())
+            com.jcraft.jsch.Logger.WARN -> Log.w("JSch", message.orEmpty())
+            else -> Log.e("JSch", message.orEmpty())
+        }
+    }
+}
+
 class SftpSession(private val session: Session) {
     private var channel: ChannelSftp? = null
 
     init {
+        JSch.setLogger(AndroidJSchLogger)
+
         val config = Properties()
         config.setProperty("StrictHostKeyChecking", "no")
         session.setConfig(config)
