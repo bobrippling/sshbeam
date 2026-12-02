@@ -1,3 +1,11 @@
+# Fork
+
+Forked from fxthomas/sshbeam - this brings the build up-to-date, adds support
+for OpenKeychain and improves the UI (matching system theme).
+
+There's also a few small fixes for old crashes and a note about ed25519 keys on
+OpenKeychain.
+
 ## SSH Beam
 
 SSH Beam is a simple Android app that can _share_ things to an SSH server.
